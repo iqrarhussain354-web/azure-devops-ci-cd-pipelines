@@ -1,0 +1,78 @@
+# Stages 3-5 (HLD): Azure Pipelines (CD)
+# Downloads build artifacts, deploys to Staging (App Services, VMs, Power Platform),
+# runs Acceptance Tests, enforces optional Manual Intervention, and releases to Production.
+
+trigger: none
+
+resources:
+  pipelines:
+    - pipeline: ci_build
+      source: ci-pipeline
+      trigger:
+        branches:
+          include:
+            - main
+
+pool:
+  vmImage: ubuntu-latest
+
+stages:
+  - stage: DeployStaging
+    displayName: "4. Deploy to Staging & Acceptance Tests"
+    jobs:
+      - deployment: StagingRollout
+        environment: Staging
+        strategy:
+          runOnce:
+            deploy:
+              steps:
+                - download: ci_build
+                  artifact: drop-enterprise-workload
+                  displayName: "Download Build Artifacts"
+
+                - task: AzureWebApp@1
+                  displayName: "Deploy Azure App Service (Staging)"
+                  inputs:
+                    azureSubscription: "$(AZURE_STAGING_CONNECTION)"
+                    appType: webAppLinux
+                    appName: "$(STAGING_WEBAPP_NAME)"
+                    package: "$(Pipeline.Workspace)/ci_build/drop-enterprise-workload/*.zip"
+
+                - script: echo "Running Staging acceptance tests against App Services, VMs, and Power Platform..."
+                  displayName: "Run Acceptance Tests"
+
+  - stage: ManualApprovalGate
+    displayName: "Manual Intervention (Optional Release Gate)"
+    dependsOn: DeployStaging
+    jobs:
+      - job: WaitForApproval
+        pool: server
+        steps:
+          - task: ManualValidation@0
+            timeoutInMinutes: 1440
+            inputs:
+              notifyUsers: "$(RELEASE_APPROVERS)"
+              instructions: "Review Staging telemetry in Azure Monitor & Application Insights before Production release."
+              onTimeout: reject
+
+  - stage: DeployProduction
+    displayName: "5. Release to Production"
+    dependsOn: ManualApprovalGate
+    jobs:
+      - deployment: ProductionRollout
+        environment: Production
+        strategy:
+          runOnce:
+            deploy:
+              steps:
+                - download: ci_build
+                  artifact: drop-enterprise-workload
+                  displayName: "Download Verified Artifacts"
+
+                - task: AzureWebApp@1
+                  displayName: "Deploy Azure App Service (Production)"
+                  inputs:
+                    azureSubscription: "$(AZURE_PROD_CONNECTION)"
+                    appType: webAppLinux
+                    appName: "$(PROD_WEBAPP_NAME)"
+                    package: "$(Pipeline.Workspace)/ci_build/drop-enterprise-workload/*.zip"

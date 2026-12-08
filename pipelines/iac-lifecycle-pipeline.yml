@@ -1,0 +1,46 @@
+# Multi-stage IaC DevSecOps Pipeline: validate -> security-scan -> cost-estimation -> apply -> drift-detection
+
+trigger:
+  branches:
+    include:
+      - main
+
+schedules:
+  - cron: "0 6 * * *"
+    displayName: "Daily IaC Drift Detection"
+    branches:
+      include:
+        - main
+    always: true
+
+parameters:
+  - name: environment
+    displayName: "Target Landing Zone Environment"
+    type: string
+    default: dev
+    values:
+      - dev
+      - uat
+      - prod
+
+stages:
+  - template: ../templates/stage-validate.yml
+    parameters:
+      workingDirectory: "environments/${{ parameters.environment }}"
+
+  - template: ../templates/stage-security-scan.yml
+    parameters:
+      workingDirectory: "environments/${{ parameters.environment }}"
+
+  - template: ../templates/stage-cost-estimation.yml
+    parameters:
+      workingDirectory: "environments/${{ parameters.environment }}"
+
+  - template: ../templates/stage-apply.yml
+    parameters:
+      environment: "${{ parameters.environment }}"
+      workingDirectory: "environments/${{ parameters.environment }}"
+
+  - template: ../templates/stage-drift-detection.yml
+    parameters:
+      workingDirectory: "environments/${{ parameters.environment }}"

@@ -1,0 +1,27 @@
+parameters:
+  - name: environment
+    type: string
+  - name: workingDirectory
+    type: string
+
+stages:
+  - stage: Apply
+    displayName: "IaC Apply (${{ parameters.environment }})"
+    dependsOn: CostEstimation
+    condition: and(succeeded(), ne(variables['Build.Reason'], 'Schedule'))
+    jobs:
+      - deployment: TerraformApply
+        environment: "${{ parameters.environment }}"
+        pool:
+          vmImage: ubuntu-latest
+        strategy:
+          runOnce:
+            deploy:
+              steps:
+                - checkout: self
+                - script: |
+                    cd ${{ parameters.workingDirectory }}
+                    terraform init
+                    terraform plan -out=tfplan
+                    terraform apply -auto-approve tfplan
+                  displayName: "Apply Terraform Plan"

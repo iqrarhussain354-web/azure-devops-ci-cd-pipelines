@@ -1,0 +1,57 @@
+# Stage 1 (HLD): Azure Pipelines (PR)
+# Triggered on Pull Requests targeting main to validate code quality and security before merge.
+
+trigger: none
+
+pr:
+  branches:
+    include:
+      - main
+
+pool:
+  vmImage: ubuntu-latest
+
+variables:
+  buildConfiguration: Release
+
+stages:
+  - stage: PR_Validation
+    displayName: "PR Gate - Code Analysis, Build & Unit Tests"
+    jobs:
+      - job: CodeAnalysisAndBuild
+        displayName: "Code Analysis, Restore, Build & Unit Tests"
+        steps:
+          - checkout: self
+
+          - task: PowerShell@2
+            displayName: "Code Analysis - Lint & Security Scanning"
+            inputs:
+              targetType: filePath
+              filePath: scripts/run-security-scan.ps1
+              arguments: "-TargetPath $(Build.SourcesDirectory)"
+
+          - task: UseDotNet@2
+            displayName: "Setup .NET SDK"
+            inputs:
+              packageType: sdk
+              version: 8.x
+
+          - task: DotNetCoreCLI@2
+            displayName: "Restore Packages (Azure Artifacts)"
+            inputs:
+              command: restore
+              feedsToUse: select
+              vstsFeed: "$(AZURE_ARTIFACTS_FEED)"
+
+          - task: DotNetCoreCLI@2
+            displayName: "Build Solution"
+            inputs:
+              command: build
+              arguments: "--no-restore --configuration $(buildConfiguration)"
+
+          - task: DotNetCoreCLI@2
+            displayName: "Run Unit Tests"
+            inputs:
+              command: test
+              arguments: "--no-build --configuration $(buildConfiguration) --collect:\"XPlat Code Coverage\""
+              publishTestResults: true

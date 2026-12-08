@@ -1,0 +1,19 @@
+parameters:
+  - name: workingDirectory
+    type: string
+
+stages:
+  - stage: Validate
+    displayName: "IaC Format & Syntax Validation"
+    jobs:
+      - job: TerraformValidate
+        pool:
+          vmImage: ubuntu-latest
+        steps:
+          - checkout: self
+          - script: |
+              terraform fmt -check -recursive
+              cd ${{ parameters.workingDirectory }}
+              terraform init -backend=false
+              terraform validate
+            displayName: "Run terraform fmt & validate"

@@ -1,0 +1,20 @@
+parameters:
+  - name: workingDirectory
+    type: string
+
+stages:
+  - stage: SecurityScan
+    displayName: "IaC Security Scanning (Checkov / tfsec)"
+    dependsOn: Validate
+    jobs:
+      - job: StaticSecurityScan
+        pool:
+          vmImage: ubuntu-latest
+        steps:
+          - checkout: self
+          - task: PowerShell@2
+            displayName: "Execute Security Scan Script"
+            inputs:
+              targetType: filePath
+              filePath: scripts/run-security-scan.ps1
+              arguments: "-TargetPath ${{ parameters.workingDirectory }}"

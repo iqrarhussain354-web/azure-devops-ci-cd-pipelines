@@ -1,0 +1,77 @@
+# Stage 2 (HLD): Azure Pipelines (CI)
+# Retrieves secrets from Azure Key Vault, pulls Azure Artifacts, runs tests, and publishes build artifacts.
+
+trigger:
+  branches:
+    include:
+      - main
+
+pool:
+  vmImage: ubuntu-latest
+
+variables:
+  buildConfiguration: Release
+  artifactName: drop-enterprise-workload
+
+stages:
+  - stage: ContinuousIntegration
+    displayName: "CI - Secrets, Analysis, Tests & Artifact Publish"
+    jobs:
+      - job: BuildTestPublish
+        displayName: "Get Secrets, Build, Unit & Integration Tests"
+        steps:
+          - checkout: self
+
+          - task: AzureKeyVault@2
+            displayName: "Get Secrets from Azure Key Vault"
+            inputs:
+              azureSubscription: "$(AZURE_SERVICE_CONNECTION)"
+              KeyVaultName: "$(AZURE_KEY_VAULT_NAME)"
+              SecretsFilter: "ArtifactFeedToken,IntegrationTestApiKey"
+              RunAsPreJob: false
+
+          - task: PowerShell@2
+            displayName: "Code Analysis & Security Scanning"
+            inputs:
+              targetType: filePath
+              filePath: scripts/run-security-scan.ps1
+              arguments: "-TargetPath $(Build.SourcesDirectory)"
+
+          - task: DotNetCoreCLI@2
+            displayName: "Restore from Azure Artifacts"
+            inputs:
+              command: restore
+              feedsToUse: select
+              vstsFeed: "$(AZURE_ARTIFACTS_FEED)"
+
+          - task: DotNetCoreCLI@2
+            displayName: "Build"
+            inputs:
+              command: build
+              arguments: "--no-restore --configuration $(buildConfiguration)"
+
+          - task: DotNetCoreCLI@2
+            displayName: "Unit Tests"
+            inputs:
+              command: test
+              arguments: "--no-build --filter Category=Unit"
+
+          - task: DotNetCoreCLI@2
+            displayName: "Integration Tests"
+            inputs:
+              command: test
+              arguments: "--no-build --filter Category=Integration"
+
+          - task: UsePythonVersion@0
+            displayName: "Setup Python for Artifact Metadata"
+            inputs:
+              versionSpec: "3.11"
+
+          - script: python scripts/publish-artifact-metadata.py --build-id $(Build.BuildId) --commit $(Build.SourceVersion) --output $(Build.ArtifactStagingDirectory)/release-metadata.json
+            displayName: "Generate Build Artifact Metadata"
+
+          - task: PublishBuildArtifacts@1
+            displayName: "Publish Build Artifacts"
+            inputs:
+              PathtoPublish: "$(Build.ArtifactStagingDirectory)"
+              ArtifactName: "$(artifactName)"

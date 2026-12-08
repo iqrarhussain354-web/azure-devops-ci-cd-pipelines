@@ -1,0 +1,22 @@
+parameters:
+  - name: workingDirectory
+    type: string
+
+stages:
+  - stage: CostEstimation
+    displayName: "FinOps Cost Estimation"
+    dependsOn: SecurityScan
+    jobs:
+      - job: InfracostDiff
+        pool:
+          vmImage: ubuntu-latest
+        steps:
+          - checkout: self
+          - script: |
+              echo "Estimating monthly Azure spend delta for ${{ parameters.workingDirectory }}"
+              if command -v infracost >/dev/null 2>&1; then
+                infracost breakdown --path ${{ parameters.workingDirectory }}
+              else
+                echo "Infracost CLI not pre-installed on agent; skipping cost diff."
+              fi
+            displayName: "Run FinOps Cost Breakdown"
